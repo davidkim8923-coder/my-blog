@@ -13,6 +13,7 @@ const SITE_TITLE = '내 블로그';
 const SLUG_RE = /^[\p{L}\p{N}_-]+$/u;
 
 const main = document.getElementById('main');
+const appsSection = document.getElementById('apps');
 let postsPromise = null;
 let renderToken = 0;
 
@@ -234,6 +235,7 @@ async function route() {
 
   if (token !== renderToken) return; // 그사이 다른 화면으로 이동했다면 버린다.
   show(...nodes);
+  if (appsSection) appsSection.hidden = r.name !== 'list';
   main.focus({ preventScroll: true });
 }
 

@@ -43,6 +43,23 @@
     <p class="status">불러오는 중…</p>
   </main>
 
+  <!-- 웹앱 포트폴리오: 글 목록(#/) 화면에서만 보인다 (js/app.js가 hidden을 조절). -->
+  <section id="apps" class="apps" aria-labelledby="apps-title" hidden>
+    <h2 id="apps-title" class="apps__title">미니 웹앱</h2>
+    <ul class="apps__list">
+      <li>
+        <article class="app-card">
+          <h3 class="app-card__title"><a href="apps/merge-puzzle/">숫자 포개기</a></h3>
+          <p class="app-card__desc">같은 수를 포개 더 큰 수를 만드는 4×4 퍼즐. 방향키나 스와이프로 밀어 보세요.</p>
+          <div class="app-card__frame">
+            <iframe src="apps/merge-puzzle/index.html?embed=1" title="숫자 포개기 퍼즐" width="480" height="620" loading="lazy"></iframe>
+          </div>
+          <a class="app-card__open" href="apps/merge-puzzle/" target="_blank" rel="noopener">새 창에서 열기 <span aria-hidden="true">↗</span></a>
+        </article>
+      </li>
+    </ul>
+  </section>
+
   <footer class="site-footer">
     <p>마크다운으로 쓰고, HTML·CSS·JavaScript로 보여 줍니다.</p>
   </footer>
