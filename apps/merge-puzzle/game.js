@@ -217,12 +217,16 @@ export function continueGame(state) {
   return { ...state, keepPlaying: true };
 }
 
+// 4×4 판에서 만들 수 있는 가장 큰 타일은 2^17
+const MAX_TILE = 131072;
+
 function isTileValue(v) {
-  return Number.isInteger(v) && (v === 0 || (v >= 2 && (v & (v - 1)) === 0));
+  // 상한을 먼저 확인해야 32비트 비트연산(&)의 절삭으로 인한 오판이 없다
+  return Number.isInteger(v) && (v === 0 || (v >= 2 && v <= MAX_TILE && (v & (v - 1)) === 0));
 }
 
 function isCount(v) {
-  return Number.isInteger(v) && v >= 0;
+  return Number.isSafeInteger(v) && v >= 0;
 }
 
 /** 저장 형식인지 검사 */
@@ -260,9 +264,10 @@ export function fromSaved(data) {
     grid,
     score: data.score,
     moves: data.moves,
-    won: Boolean(data.won) || hasWon(grid),
+    // 타일은 작아지지 않으므로 목표 도달 여부는 판에서 다시 계산한다
+    won: hasWon(grid),
     over: false,
-    keepPlaying: Boolean(data.keepPlaying),
+    keepPlaying: data.keepPlaying === true && hasWon(grid),
     tiles,
     nextId,
   };
