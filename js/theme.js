@@ -1,52 +1,43 @@
-// 라이트/다크 테마 토글.
-// 첫 테마는 index.html <head>의 인라인 스크립트가 정한다.
+// 다크 모드 토글
+// - 기본값은 시스템 설정(prefers-color-scheme)을 따른다.
+// - 버튼으로 바꾼 값은 localStorage에 저장하고 <html data-theme="...">로 적용한다.
+// - 첫 적용은 <head>의 인라인 스크립트가 맡는다(깜빡임 방지).
 
 const STORAGE_KEY = 'theme';
 const root = document.documentElement;
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
 
 function currentTheme() {
-  return root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  const manual = root.getAttribute('data-theme');
+  if (manual === 'light' || manual === 'dark') return manual;
+  return systemDark.matches ? 'dark' : 'light';
 }
 
-function readSaved() {
-  try {
-    return localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
-  }
+function syncButton(button) {
+  const theme = currentTheme();
+  button.dataset.current = theme;
+  button.setAttribute('aria-label', theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환');
 }
 
-function save(theme) {
-  try {
-    localStorage.setItem(STORAGE_KEY, theme);
-  } catch {
-    // 저장소를 쓸 수 없는 환경(사생활 보호 모드 등)에서는 이번 방문에만 적용한다.
-  }
-}
-
-function updateButton(button) {
-  const isDark = currentTheme() === 'dark';
-  button.setAttribute('aria-label', isDark ? '라이트 모드로 전환' : '다크 모드로 전환');
-  button.setAttribute('aria-pressed', String(isDark));
-}
-
-export function initThemeToggle(button) {
+function init() {
+  const button = document.querySelector('.theme-toggle');
   if (!button) return;
-  updateButton(button);
+
+  syncButton(button);
 
   button.addEventListener('click', () => {
     const next = currentTheme() === 'dark' ? 'light' : 'dark';
     root.setAttribute('data-theme', next);
-    save(next);
-    updateButton(button);
+    try {
+      localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // 저장할 수 없어도 이번 방문 동안은 적용된다.
+    }
+    syncButton(button);
   });
 
-  // 사용자가 직접 고른 적이 없으면 시스템 설정 변경을 따라간다.
-  const media = window.matchMedia('(prefers-color-scheme: dark)');
-  media.addEventListener('change', (event) => {
-    const saved = readSaved();
-    if (saved === 'light' || saved === 'dark') return;
-    root.setAttribute('data-theme', event.matches ? 'dark' : 'light');
-    updateButton(button);
-  });
+  // 수동 선택이 없을 때 시스템 테마가 바뀌면 버튼 상태도 맞춘다.
+  systemDark.addEventListener('change', () => syncButton(button));
 }
+
+init();

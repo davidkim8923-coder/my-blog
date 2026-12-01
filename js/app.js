@@ -1,290 +1,261 @@
-// 라우팅, 데이터 로딩, 화면 렌더링.
+// 라우팅, 데이터 로딩, 화면 렌더링
 //
-// 라우트 (해시 기반):
-//   #/             글 목록
-//   #/post/<slug>  글 상세
-//   #/tag/<tag>    태그별 글 목록
+// 해시 기반 라우팅:
+//   #/            글 목록 (최신순)
+//   #/post/<slug> 글 상세 (posts/<slug>.md)
+//   #/tag/<tag>   태그별 글 목록
+//
+// 화면은 DOM API(textContent 등)로 만든다. innerHTML에 넣는 것은 마크다운 파서의 출력뿐이다.
 
 import { parseMarkdown } from './markdown.js';
-import { initThemeToggle } from './theme.js';
 
-const SITE_TITLE = '나의 블로그';
-const SITE_DESCRIPTION = '마크다운으로 쓰는 생각과 기록';
-const SLUG_PATTERN = /^[\w-]+$/;
+const SITE_TITLE = '내 블로그';
+const SLUG_RE = /^[\p{L}\p{N}_-]+$/u;
 
-// 글 제목에서 만든 id와 겹치지 않도록 id 대신 요소 참조를 한 번만 잡아 둔다.
-const main = document.querySelector('main');
+const main = document.getElementById('main');
+let postsPromise = null;
+let renderToken = 0;
 
-/* --------------------------------------------------------------------------
-   DOM 헬퍼
-   문자열 자식은 텍스트 노드로 들어가므로 자동으로 안전하다.
-   innerHTML은 마크다운 파서 출력에만 쓴다.
-   -------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------ */
+/* 유틸                                                                 */
+/* ------------------------------------------------------------------ */
 
-function h(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (value == null || value === false) continue;
-    if (key === 'class') node.className = value;
-    else node.setAttribute(key, value);
+/** 작은 DOM 생성 도우미: h('a', { href: '#/' }, '텍스트', childNode) */
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === false || value === null || value === undefined) continue;
+    if (key === 'class') el.className = value;
+    else el.setAttribute(key, value === true ? '' : value);
   }
   for (const child of children.flat()) {
-    if (child != null && child !== false) node.append(child);
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
   }
-  return node;
+  return el;
+}
+
+/** "2026-12-01" → "2026년 12월 1일" (시간대 영향을 받지 않도록 직접 계산) */
+function formatDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '');
+  if (!m) return iso ?? '';
+  return `${Number(m[1])}년 ${Number(m[2])}월 ${Number(m[3])}일`;
 }
 
 const postHref = (slug) => `#/post/${encodeURIComponent(slug)}`;
 const tagHref = (tag) => `#/tag/${encodeURIComponent(tag)}`;
 
-function formatDate(value) {
-  const date = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
+function setTitle(title) {
+  document.title = title ? `${title} — ${SITE_TITLE}` : SITE_TITLE;
 }
 
-function timeEl(value) {
-  return value ? h('time', { datetime: value }, formatDate(value)) : null;
+function show(...nodes) {
+  main.replaceChildren(...nodes);
+  main.removeAttribute('aria-busy');
+  window.scrollTo(0, 0);
 }
 
-function tagList(tags) {
-  if (!Array.isArray(tags) || tags.length === 0) return null;
-  return h(
-    'ul',
-    { class: 'tags', 'aria-label': '태그' },
-    tags.map((tag) => h('li', {}, h('a', { class: 'tag', href: tagHref(tag) }, `#${tag}`))),
-  );
+/* ------------------------------------------------------------------ */
+/* 데이터                                                               */
+/* ------------------------------------------------------------------ */
+
+async function fetchPosts() {
+  const res = await fetch('posts/index.json', { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`글 목록을 불러오지 못했습니다 (${res.status})`);
+  const list = await res.json();
+  if (!Array.isArray(list)) throw new Error('posts/index.json 형식이 올바르지 않습니다');
+
+  return list
+    .filter((p) => p && typeof p.slug === 'string' && SLUG_RE.test(p.slug))
+    .map((p) => ({
+      slug: p.slug,
+      title: String(p.title ?? p.slug),
+      date: String(p.date ?? ''),
+      tags: Array.isArray(p.tags) ? p.tags.map(String) : [],
+      description: String(p.description ?? ''),
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'ko'));
 }
 
-// 한글 기준 분당 약 500자로 읽는 시간을 어림한다.
-function readingMinutes(html) {
-  const chars = html.replace(/<[^>]*>/g, '').replace(/\s+/g, '').length;
-  return Math.max(1, Math.round(chars / 500));
-}
-
-/* --------------------------------------------------------------------------
-   데이터
-   -------------------------------------------------------------------------- */
-
-let postsPromise = null;
-
-function loadPosts() {
+function getPosts() {
   if (!postsPromise) {
-    postsPromise = fetch('posts/index.json')
-      .then((res) => {
-        if (!res.ok) throw new Error(`posts/index.json을 불러오지 못했습니다 (${res.status})`);
-        return res.json();
-      })
-      .then((list) => list.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))))
-      .catch((err) => {
-        postsPromise = null; // 다음 이동 때 다시 시도
-        throw err;
-      });
+    postsPromise = fetchPosts().catch((err) => {
+      postsPromise = null; // 다음 이동 때 다시 시도
+      throw err;
+    });
   }
   return postsPromise;
 }
 
-async function loadPostSource(slug) {
-  const res = await fetch(`posts/${encodeURIComponent(slug)}.md`);
-  if (!res.ok) return null;
-  return res.text();
+/* ------------------------------------------------------------------ */
+/* 공통 조각                                                            */
+/* ------------------------------------------------------------------ */
+
+function tagList(tags) {
+  if (!tags.length) return null;
+  return h('ul', { class: 'tag-list', 'aria-label': '태그' },
+    tags.map((tag) => h('li', {}, h('a', { class: 'tag', href: tagHref(tag) }, h('span', {}, `#${tag}`)))));
 }
 
-/* --------------------------------------------------------------------------
-   화면
-   -------------------------------------------------------------------------- */
-
-function render(title, ...nodes) {
-  document.title = title ? `${title} | ${SITE_TITLE}` : SITE_TITLE;
-  main.replaceChildren(...nodes);
+function postMeta(post) {
+  return h('div', { class: 'post-meta' },
+    post.date ? h('time', { datetime: post.date }, formatDate(post.date)) : null,
+    tagList(post.tags));
 }
 
 function postCard(post) {
-  return h(
-    'li',
-    { class: 'post-card' },
-    h('article', {},
-      h('div', { class: 'meta' }, timeEl(post.date)),
+  return h('li', { class: 'post-list__item' },
+    h('article', { class: 'post-card' },
       h('h2', { class: 'post-card__title' }, h('a', { href: postHref(post.slug) }, post.title)),
       post.description ? h('p', { class: 'post-card__desc' }, post.description) : null,
-      tagList(post.tags),
-    ),
-  );
+      postMeta(post)));
 }
 
-function showList(posts, { title, description, pageTitle }) {
-  const intro = h(
-    'section',
-    { class: 'page-intro' },
-    h('h1', { class: 'page-intro__title' }, title),
-    h('p', { class: 'page-intro__desc' }, description),
-  );
-  const list = posts.length
-    ? h('ul', { class: 'post-list' }, posts.map(postCard))
-    : h('p', { class: 'empty' }, '아직 글이 없습니다.');
-  render(pageTitle, intro, list);
+function messageView(title, text) {
+  return h('section', { class: 'status' },
+    h('h1', { class: 'page-title' }, title),
+    h('p', {}, text),
+    h('a', { class: 'back-link', href: '#/' }, '← 글 목록으로'));
 }
 
-function showHome(posts) {
-  showList(posts, { title: SITE_TITLE, description: SITE_DESCRIPTION, pageTitle: '' });
-}
+/* ------------------------------------------------------------------ */
+/* 화면                                                                 */
+/* ------------------------------------------------------------------ */
 
-function showTag(tag, posts) {
-  const tagged = posts.filter((post) => Array.isArray(post.tags) && post.tags.includes(tag));
-  showList(tagged, {
-    title: `#${tag}`,
-    description: `이 태그가 붙은 글 ${tagged.length}편`,
-    pageTitle: `#${tag}`,
-  });
-}
+async function renderList(tag) {
+  const posts = await getPosts();
+  const items = tag ? posts.filter((p) => p.tags.includes(tag)) : posts;
 
-function showNotFound(message = '요청한 페이지를 찾을 수 없습니다.') {
-  render(
-    '페이지를 찾을 수 없음',
-    h('section', { class: 'page-intro' },
-      h('h1', { class: 'page-intro__title' }, '404'),
-      h('p', { class: 'page-intro__desc' }, message),
-    ),
-    h('a', { class: 'back-link', href: '#/' }, '← 글 목록으로'),
-  );
-}
-
-function showError(err) {
-  const hint = location.protocol === 'file:'
-    ? '파일을 직접 열면 글을 불러올 수 없습니다. 로컬 서버(python3 -m http.server)로 실행해 주세요.'
-    : '잠시 후 다시 시도해 주세요.';
-  render(
-    '오류',
-    h('section', { class: 'page-intro' },
-      h('h1', { class: 'page-intro__title' }, '글을 불러오지 못했습니다'),
-      h('p', { class: 'page-intro__desc' }, hint),
-    ),
-  );
-  console.error(err);
-}
-
-function postNav(posts, index) {
-  // posts는 최신순이므로 index-1이 다음(더 최신) 글, index+1이 이전 글이다.
-  const newer = posts[index - 1];
-  const older = posts[index + 1];
-  if (!newer && !older) return null;
-  const link = (post, label, cls) =>
-    h('a', { class: cls, href: postHref(post.slug) },
-      h('span', { class: 'post-nav__label' }, label),
-      h('span', { class: 'post-nav__title' }, post.title),
-    );
-  return h('nav', { class: 'post-nav', 'aria-label': '이전 글과 다음 글' },
-    older ? link(older, '← 이전 글', 'post-nav__prev') : null,
-    newer ? link(newer, '다음 글 →', 'post-nav__next') : null,
-  );
-}
-
-async function showPost(slug, posts, isCurrent) {
-  const index = posts.findIndex((post) => post.slug === slug);
-  if (!SLUG_PATTERN.test(slug) || index === -1) {
-    showNotFound('요청한 글을 찾을 수 없습니다.');
-    return;
+  if (tag && !items.length) {
+    setTitle('태그를 찾을 수 없음');
+    return [messageView('태그를 찾을 수 없습니다', `#${tag} 태그가 붙은 글이 없습니다.`)];
   }
 
-  const source = await loadPostSource(slug);
-  if (!isCurrent()) return;
-  if (source == null) {
-    showNotFound('요청한 글을 찾을 수 없습니다.');
-    return;
-  }
+  setTitle(tag ? `#${tag}` : '');
+  const heading = tag
+    ? h('h1', { class: 'page-title' }, `#${tag}`, h('span', { class: 'page-title__sub' }, `글 ${items.length}개`))
+    : h('h1', { class: 'page-title' }, '글 목록');
 
+  return [
+    h('section', { 'aria-labelledby': 'list-title' },
+      Object.assign(heading, { id: 'list-title' }),
+      items.length
+        ? h('ul', { class: 'post-list' }, items.map(postCard))
+        : h('p', { class: 'status' }, '아직 글이 없습니다.'),
+      tag ? h('a', { class: 'back-link', href: '#/' }, '← 전체 글 보기') : null),
+  ];
+}
+
+async function renderPost(slug) {
+  const notFound = () => {
+    setTitle('글을 찾을 수 없음');
+    return [messageView('글을 찾을 수 없습니다', '주소가 바뀌었거나 삭제된 글일 수 있습니다.')];
+  };
+  if (!SLUG_RE.test(slug)) return notFound();
+
+  const posts = await getPosts();
+  const index = posts.findIndex((p) => p.slug === slug);
   const entry = posts[index];
-  const { meta, html } = parseMarkdown(source);
-  const title = meta.title || entry.title;
-  const date = meta.date || entry.date;
-  const tags = Array.isArray(meta.tags) ? meta.tags : entry.tags;
+  if (!entry) return notFound(); // 목록에 없는 글은 요청하지 않는다.
 
-  const content = h('div', { class: 'prose' });
-  content.innerHTML = html; // 파서가 이스케이프를 마친 결과
+  const res = await fetch(`posts/${encodeURIComponent(slug)}.md`, { cache: 'no-cache' });
+  if (res.status === 404) return notFound();
+  if (!res.ok) throw new Error(`글을 불러오지 못했습니다 (${res.status})`);
 
-  render(
-    title,
+  const { meta, html } = parseMarkdown(await res.text());
+  const post = {
+    title: meta.title || entry?.title || slug,
+    date: meta.date || entry?.date || '',
+    tags: Array.isArray(meta.tags) ? meta.tags : entry?.tags ?? [],
+  };
+  setTitle(post.title);
+
+  const body = h('div', { class: 'prose' });
+  body.innerHTML = html; // 파서 출력(이스케이프·URL 검사 완료)만 innerHTML로 넣는다.
+
+  // 목록은 최신순이므로 index - 1이 더 최신(다음) 글, index + 1이 이전 글이다.
+  const newer = index > 0 ? posts[index - 1] : null;
+  const older = index >= 0 && index < posts.length - 1 ? posts[index + 1] : null;
+  const navLink = (p, label, modifier) => h('a', { class: `post-nav__link post-nav__link--${modifier}`, href: postHref(p.slug) },
+    h('span', { class: 'post-nav__label' }, label), p.title);
+
+  return [
     h('article', { class: 'post' },
-      h('a', { class: 'back-link', href: '#/' }, '← 글 목록'),
       h('header', { class: 'post__header' },
-        h('h1', { class: 'post__title' }, title),
-        h('div', { class: 'meta post__meta' },
-          timeEl(date),
-          date ? ' · ' : null,
-          `${readingMinutes(html)}분 분량`,
-        ),
-        tagList(tags),
-      ),
-      content,
-      postNav(posts, index),
-    ),
-  );
+        h('a', { class: 'back-link', href: '#/' }, '← 글 목록'),
+        h('h1', { class: 'post__title' }, post.title),
+        postMeta(post)),
+      body,
+      (older || newer) ? h('nav', { class: 'post-nav', 'aria-label': '이전 글과 다음 글' },
+        older ? navLink(older, '← 이전 글', 'prev') : null,
+        newer ? navLink(newer, '다음 글 →', 'next') : null) : null),
+  ];
 }
 
-/* --------------------------------------------------------------------------
-   라우터
-   -------------------------------------------------------------------------- */
+/* ------------------------------------------------------------------ */
+/* 라우터                                                               */
+/* ------------------------------------------------------------------ */
 
-function parseHash() {
-  const raw = location.hash.replace(/^#\/?/, '');
-  return raw
-    .split('/')
-    .filter(Boolean)
-    .map((part) => {
-      try {
-        return decodeURIComponent(part);
-      } catch {
-        return part;
-      }
-    });
+function parseRoute(hash) {
+  const path = hash.replace(/^#/, '');
+  if (path === '' || path === '/' || !path.startsWith('/')) return { name: 'list' };
+
+  const [, section, ...rest] = path.split('/');
+  let param = '';
+  try {
+    param = decodeURIComponent(rest.join('/'));
+  } catch {
+    return { name: 'notFound' };
+  }
+  if (section === 'post' && param) return { name: 'post', slug: param };
+  if (section === 'tag' && param) return { name: 'tag', tag: param };
+  return { name: 'notFound' };
 }
-
-let routeToken = 0;
-let firstRoute = true;
 
 async function route() {
-  const token = ++routeToken;
-  const isCurrent = () => token === routeToken;
-  const [section, param, ...rest] = parseHash();
+  const token = ++renderToken;
+  const r = parseRoute(location.hash);
+  main.setAttribute('aria-busy', 'true');
 
+  let nodes;
   try {
-    const posts = await loadPosts();
-    if (!isCurrent()) return;
-
-    if (!section) showHome(posts);
-    else if (section === 'post' && param && rest.length === 0) await showPost(param, posts, isCurrent);
-    else if (section === 'tag' && param && rest.length === 0) showTag(param, posts);
-    else showNotFound();
+    if (r.name === 'list') nodes = await renderList();
+    else if (r.name === 'tag') nodes = await renderList(r.tag);
+    else if (r.name === 'post') nodes = await renderPost(r.slug);
+    else {
+      setTitle('페이지를 찾을 수 없음');
+      nodes = [messageView('페이지를 찾을 수 없습니다', '주소를 다시 확인해 주세요.')];
+    }
   } catch (err) {
-    if (isCurrent()) showError(err);
+    console.error(err);
+    setTitle('오류');
+    nodes = [messageView('문제가 생겼습니다', err instanceof Error ? err.message : String(err))];
   }
 
-  if (!isCurrent()) return;
-  window.scrollTo(0, 0);
-  // 화면이 바뀌면 스크린 리더가 새 내용부터 읽도록 포커스를 옮긴다.
-  if (!firstRoute) main.focus({ preventScroll: true });
-  firstRoute = false;
+  if (token !== renderToken) return; // 그사이 다른 화면으로 이동했다면 버린다.
+  show(...nodes);
+  main.focus({ preventScroll: true });
 }
 
-// 본문 안의 "#섹션" 링크는 라우트가 아니므로 해당 제목으로 스크롤만 한다.
+// 글 안의 #제목 링크는 라우터 대신 같은 페이지의 제목으로 스크롤한다.
 main.addEventListener('click', (event) => {
+  if (!(event.target instanceof Element)) return;
   const link = event.target.closest('a[href^="#"]');
   if (!link) return;
   const href = link.getAttribute('href');
   if (href.startsWith('#/')) return;
 
   event.preventDefault();
-  if (href === '#') return;
   let id = href.slice(1);
-  try {
-    id = decodeURIComponent(id);
-  } catch {
-    // 디코딩할 수 없으면 그대로 찾는다.
-  }
-  const target = main.querySelector(`#${CSS.escape(id)}`);
-  target?.scrollIntoView({ block: 'start' });
+  try { id = decodeURIComponent(id); } catch { /* 그대로 사용 */ }
+  const target = document.getElementById(id);
+  if (!target) return;
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
 });
 
-initThemeToggle(document.querySelector('.theme-toggle'));
 window.addEventListener('hashchange', route);
 route();
