@@ -1,0 +1,525 @@
+/* 도트 공방 — 자체 완결 스타일. UI 색은 모두 :root 변수로 정의한다. */
+
+:root {
+  --bg: #ffffff;
+  --surface: #f6f8fa;
+  --text: #1f2328;        /* bg 대비 15.8:1 */
+  --muted: #59636e;       /* bg 대비 6.1:1 */
+  --accent: #0b57d0;      /* bg 대비 6.6:1 */
+  --accent-soft: #e8f0fe;
+  --border: #d8dee4;
+  --focus: #0b57d0;
+  --on-accent: #ffffff;
+
+  --canvas-frame: #d8dee4;
+  --checker-a: #ffffff;
+  --checker-b: #e6eaee;
+  --grid-line: rgb(0 0 0 / .14);
+  --swatch-ring: #1f2328;
+
+  --radius: 10px;
+  --gap: 8px;
+  --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR",
+    "Malgun Gothic", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216;
+    --surface: #161b22;
+    --text: #d9dde3;      /* bg 대비 13.6:1 */
+    --muted: #9aa4b2;     /* bg 대비 7.6:1 */
+    --accent: #7cb4ff;    /* bg 대비 8.9:1 */
+    --accent-soft: #172a45;
+    --border: #2b323b;
+    --focus: #7cb4ff;
+    --on-accent: #0f1216;
+
+    --canvas-frame: #2b323b;
+    --checker-a: #2a3038;
+    --checker-b: #1f242b;
+    --grid-line: rgb(255 255 255 / .14);
+    --swatch-ring: #d9dde3;
+
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0f1216;
+  --surface: #161b22;
+  --text: #d9dde3;
+  --muted: #9aa4b2;
+  --accent: #7cb4ff;
+  --accent-soft: #172a45;
+  --border: #2b323b;
+  --focus: #7cb4ff;
+  --on-accent: #0f1216;
+
+  --canvas-frame: #2b323b;
+  --checker-a: #2a3038;
+  --checker-b: #1f242b;
+  --grid-line: rgb(255 255 255 / .14);
+  --swatch-ring: #d9dde3;
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 1rem;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  padding: 12px 8px 24px;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 머리글 ------------------------------------------------------------- */
+.app-header {
+  max-width: 512px;
+  margin: 0 auto 12px;
+}
+
+.app-header__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+.app-header__title {
+  margin: 0;
+  font-size: 1.375rem;
+  line-height: 1.3;
+}
+
+.app-header__desc {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: .9375rem;
+}
+
+/* 공용 버튼 ----------------------------------------------------------- */
+.icon-btn,
+.tool-btn,
+.primary-btn {
+  min-height: 44px;
+  min-width: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.icon-btn {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.icon-btn svg,
+.tool-btn svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.icon-btn[aria-pressed="true"],
+.tool-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .icon-btn:not(:disabled):hover,
+  .tool-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .primary-btn:hover {
+    filter: brightness(1.08);
+  }
+}
+
+.primary-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  padding: 0 16px;
+}
+
+/* 레이아웃 (모바일 기본) ----------------------------------------------- */
+.app {
+  max-width: 512px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.panel {
+  min-width: 0;
+}
+
+.panel--tools {
+  display: grid;
+  gap: 6px;
+}
+
+.tool-bar,
+.action-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tool-btn {
+  padding: 0 4px;
+  font-size: .875rem;
+}
+
+.tool-btn__label {
+  white-space: nowrap;
+}
+
+/* 캔버스 -------------------------------------------------------------- */
+.canvas-wrap {
+  width: min(100%, 512px);
+  margin: 0 auto;
+}
+
+.board {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 2px solid var(--canvas-frame);
+  border-radius: 4px;
+  touch-action: none;
+  overscroll-behavior: contain;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+}
+
+/* 색상 ---------------------------------------------------------------- */
+.panel--colors {
+  display: grid;
+  gap: 10px;
+}
+
+.current-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+
+.current {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.current__swatch {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 2px solid var(--swatch-ring);
+  background: var(--swatch-color, transparent);
+}
+
+.current__text {
+  display: grid;
+  line-height: 1.25;
+}
+
+.current__label {
+  color: var(--muted);
+  font-size: .8125rem;
+}
+
+.current__hex {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 600;
+}
+
+.custom-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 10px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: .9375rem;
+}
+
+.custom-color input {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.custom-color:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.custom-color input:focus-visible {
+  outline: none;
+}
+
+.presets,
+.recent__list {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0;
+}
+
+.swatch {
+  min-width: 0;
+  min-height: 44px;
+  padding: 3px;
+  border: 0;
+  background: none;
+  display: block;
+  border-radius: 8px;
+}
+
+.swatch__chip {
+  display: block;
+  width: 100%;
+  height: 38px;
+  border-radius: 6px;
+  background: var(--swatch-color, transparent);
+  border: 1px solid var(--border);
+}
+
+.swatch[aria-pressed="true"] .swatch__chip {
+  border: 3px solid var(--focus);
+  box-shadow: 0 0 0 2px var(--swatch-ring);
+}
+
+.swatch:focus-visible {
+  outline-offset: 0;
+}
+
+.recent {
+  display: grid;
+  gap: 4px;
+}
+
+.recent__title {
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.recent__empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.recent__list:empty {
+  display: none;
+}
+
+.export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.export__scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.export__scale select {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 바닥글 -------------------------------------------------------------- */
+.app-footer {
+  display: none;
+  max-width: 1000px;
+  margin: 20px auto 0;
+  color: var(--muted);
+  font-size: .8125rem;
+}
+
+.app-footer p {
+  margin: 0;
+}
+
+/* 아주 좁은 화면: 팔레트 줄바꿈 허용 ------------------------------------ */
+@media (max-width: 374px) {
+  .presets,
+  .recent__list {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  }
+
+  .tool-btn svg {
+    display: none;
+  }
+}
+
+/* 데스크톱 ------------------------------------------------------------ */
+@media (min-width: 760px) {
+  :root:not(.is-embed) body {
+    padding: 24px 20px 32px;
+  }
+
+  :root:not(.is-embed) .app-header {
+    max-width: 1000px;
+    margin-bottom: 20px;
+  }
+
+  :root:not(.is-embed) .app {
+    max-width: 1000px;
+    grid-template-columns: 120px minmax(0, 512px) 224px;
+    justify-content: center;
+    align-items: start;
+    gap: 20px;
+  }
+
+  :root:not(.is-embed) .tool-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root:not(.is-embed) .tool-btn {
+    justify-content: flex-start;
+    padding: 0 10px;
+  }
+
+  :root:not(.is-embed) .panel--tools {
+    gap: 12px;
+  }
+
+  :root:not(.is-embed) .action-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  :root:not(.is-embed) .presets,
+  :root:not(.is-embed) .recent__list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  :root:not(.is-embed) .current-row,
+  :root:not(.is-embed) .export {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  :root:not(.is-embed) .export__scale {
+    justify-content: space-between;
+  }
+
+  :root:not(.is-embed) .app-footer {
+    display: block;
+  }
+}
+
+/* embed 모드: 설명·바닥글 숨김, 여백 축소, 항상 모바일 배치 ----------------- */
+.is-embed body {
+  padding: 8px 8px 12px;
+}
+
+.is-embed .app-header {
+  margin-bottom: 8px;
+}
+
+.is-embed .app-header__desc,
+.is-embed .app-footer {
+  display: none;
+}
+
+.is-embed .app {
+  gap: 10px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon-btn,
+  .tool-btn,
+  .swatch__chip {
+    transition: border-color .12s ease, background-color .12s ease;
+  }
+}

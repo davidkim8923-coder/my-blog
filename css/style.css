@@ -394,6 +394,11 @@ img {
   border: 0;
 }
 
+/* 도구·팔레트가 판 아래로 이어져 폭이 줄어도 높이가 크게 줄지 않는 앱은 고정 높이로 둔다. */
+.app-card__frame--tall iframe {
+  height: 940px;
+}
+
 .app-card__open {
   display: inline-flex;
   align-items: center;
