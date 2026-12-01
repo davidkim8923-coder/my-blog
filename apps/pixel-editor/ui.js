@@ -341,10 +341,11 @@ function setColor(color, { silent = false, switchTool = true } = {}) {
   if (!isValidColor(color)) return;
   state.color = color.toLowerCase();
   updateCurrentColor();
-  if (switchTool && (state.tool === 'eraser' || state.tool === 'picker')) setTool('pencil', { silent: true });
+  const switched = switchTool && (state.tool === 'eraser' || state.tool === 'picker');
+  if (switched) setTool('pencil', { silent: true });
   requestRender();
   scheduleSave();
-  if (!silent) announce(`현재 색 ${colorLabel(state.color)}`);
+  if (!silent) announce(`현재 색 ${colorLabel(state.color)}${switched ? ', 연필 도구로 전환' : ''}`);
 }
 
 function addRecent(color) {
@@ -442,9 +443,15 @@ function onPointerDown(e) {
   }
   if (e.button !== 0 && e.button !== 2) return;
   e.preventDefault();
-  state.cursorVisible = false;
+  // 포인터 캡처가 실패해 끝나지 않은 획이 남아 있으면 먼저 확정한다
+  if (state.stroke) commitStroke();
+  if (state.cursorVisible) {
+    state.cursorVisible = false;
+    requestRender();
+  }
   const cell = cellFromEvent(e);
   const erase = e.button === 2 || state.tool === 'eraser';
+  if (state.hover) state.hover = { ...state.hover, erase };
 
   if (!erase && state.tool === 'fill') {
     fillAt(cell.x, cell.y);
@@ -465,7 +472,8 @@ function onPointerDown(e) {
 function onPointerMove(e) {
   const cell = cellFromEvent(e);
   if (e.pointerType === 'mouse') {
-    const erase = state.tool === 'eraser' || state.tool === 'picker';
+    // 우클릭 드래그로 지우는 중에는 지우개 미리보기를 보여 준다
+    const erase = state.stroke ? state.stroke.color === null : state.tool === 'eraser' || state.tool === 'picker';
     const h = state.hover;
     if (!h || h.x !== cell.x || h.y !== cell.y || h.erase !== erase) {
       state.hover = { x: cell.x, y: cell.y, erase };
@@ -474,6 +482,11 @@ function onPointerMove(e) {
   }
   const s = state.stroke;
   if (!s || e.pointerId !== s.pointerId) return;
+  if (e.pointerType === 'mouse' && e.buttons === 0) {
+    // 캔버스 밖에서 버튼을 뗐는데 pointerup을 받지 못한 경우
+    commitStroke();
+    return;
+  }
   if (cell.x === s.last.x && cell.y === s.last.y) return;
   strokePaint(linePoints(s.last.x, s.last.y, cell.x, cell.y));
   s.last = cell;
@@ -510,7 +523,10 @@ function applyAtCursor() {
   }
   const color = state.tool === 'eraser' ? null : state.color;
   const r = setPixel(state.pixels, x, y, color);
-  if (!r.changed) return;
+  if (!r.changed) {
+    announceCursor();
+    return;
+  }
   state.pixels = r.pixels;
   commitChanges([r.changed], color);
   announceCursor();
@@ -615,7 +631,8 @@ function savePng() {
     document.body.append(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    // 모바일은 다운로드 확인 뒤에 Blob을 읽으므로 넉넉히 기다렸다가 해제한다
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
     announce(`${px}×${px} PNG로 저장했습니다`);
   }, 'image/png');
 }
@@ -630,7 +647,7 @@ function onKeyDown(e) {
   // 저장 단축키는 입력 필드에 포커스가 있어도 브라우저 "페이지 저장" 대신 PNG 저장으로 처리한다.
   if (mod && e.code === 'KeyS') {
     e.preventDefault();
-    savePng();
+    if (!e.repeat) savePng();
     return;
   }
   if (isFormField(e.target)) return;
@@ -681,6 +698,7 @@ function bind() {
     if (keyboard) {
       state.cursorVisible = true;
       requestRender();
+      announceCursor();
     }
   });
   board.addEventListener('blur', () => {
@@ -729,11 +747,27 @@ function bind() {
     if (state.saveTimer) saveNow();
   });
 
-  if ('ResizeObserver' in window) {
-    new ResizeObserver(resizeCanvas).observe(board);
-  } else {
-    window.addEventListener('resize', resizeCanvas);
-  }
+  if ('ResizeObserver' in window) new ResizeObserver(resizeCanvas).observe(board);
+  // 브라우저 확대/축소나 모니터 이동으로 devicePixelRatio가 바뀌면 CSS 크기는 그대로라
+  // ResizeObserver가 호출되지 않는다. resize와 해상도 변화도 따로 감지한다.
+  window.addEventListener('resize', resizeCanvas);
+  const watchDpr = () => {
+    window
+      .matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+      .addEventListener('change', () => {
+        resizeCanvas();
+        watchDpr();
+      }, { once: true });
+  };
+  watchDpr();
+
+  // 블로그(부모 페이지)나 다른 탭에서 테마를 바꾸면 따라간다.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== THEME_KEY) return;
+    if (e.newValue === 'light' || e.newValue === 'dark') document.documentElement.setAttribute('data-theme', e.newValue);
+    else document.documentElement.removeAttribute('data-theme');
+    onThemeChanged();
+  });
 }
 
 function init() {

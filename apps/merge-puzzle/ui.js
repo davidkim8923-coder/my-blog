@@ -83,8 +83,10 @@ function storageRemove(key) {
 }
 
 function loadBest() {
-  const n = Number.parseInt(storageGet(STORAGE.best) ?? '', 10);
-  return Number.isInteger(n) && n > 0 ? n : 0;
+  const raw = storageGet(STORAGE.best) ?? '';
+  if (!/^\d+$/.test(raw)) return 0;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : 0;
 }
 
 function loadState() {
@@ -98,7 +100,8 @@ function loadState() {
 }
 
 function save() {
-  if (current.score > best) best = current.score;
+  // 다른 탭(블로그 iframe과 새 창 등)이 더 높은 기록을 저장했을 수 있으니 합친다
+  best = Math.max(best, loadBest(), current.score);
   storageSet(STORAGE.best, String(best));
   if (current.over) storageRemove(STORAGE.state);
   else storageSet(STORAGE.state, JSON.stringify(toSaved(current)));
@@ -124,7 +127,7 @@ function paintTile(node, tile) {
   node.style.setProperty('--x', String(tile.col));
   node.style.setProperty('--y', String(tile.row));
   node.textContent = String(tile.value);
-  node.dataset.digits = String(String(tile.value).length);
+  node.dataset.digits = String(Math.min(6, String(tile.value).length));
   node.className = `tile tile--lv-${levelOf(tile.value)}`;
 }
 
@@ -250,6 +253,7 @@ function renderOverlay() {
 
   if (!kind) {
     el.overlay.hidden = true;
+    el.grid.inert = false;
     delete el.overlay.dataset.kind;
     el.overlayActions.replaceChildren();
     if (hadFocus) el.grid.focus();
@@ -270,6 +274,8 @@ function renderOverlay() {
     el.overlayActions.replaceChildren(makeButton('다시하기', newGame, true));
   }
   el.overlay.hidden = false;
+  // 오버레이에 가려진 판에는 Tab으로 들어가지 않게 한다
+  el.grid.inert = true;
   el.overlayActions.querySelector('button').focus({ preventScroll: true });
 }
 
@@ -346,7 +352,11 @@ function isTypingTarget(target) {
 
 function onKeyDown(event) {
   if (event.isComposing) return;
-  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  let key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  // 한글 입력 상태에서는 event.key가 'ㅈ' 같은 자모로 오므로 물리 키(event.code)로 대신 판단한다
+  if (key.length === 1 && !/^[\x20-\x7e]$/.test(key) && /^Key[A-Z]$/.test(event.code)) {
+    key = event.code.slice(3).toLowerCase();
+  }
 
   // 되돌리기: Ctrl/Cmd+Z
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === 'z') {
@@ -382,7 +392,12 @@ function onKeyDown(event) {
 let gesture = null;
 
 function onPointerDown(event) {
-  if (overlayVisible() || !event.isPrimary) return;
+  if (!event.isPrimary) {
+    // 두 번째 손가락이 닿으면 핀치 등으로 보고 진행 중인 스와이프를 취소한다
+    gesture = null;
+    return;
+  }
+  if (overlayVisible()) return;
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   if (event.target instanceof HTMLElement && event.target.closest('button')) return;
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, t: performance.now() };
@@ -447,6 +462,10 @@ function initTheme() {
   systemDark.addEventListener('change', syncThemeButton);
   // 블로그(부모 페이지)나 다른 탭에서 테마를 바꾸면 따라간다.
   window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE.best || event.key === null) {
+      best = Math.max(best, loadBest());
+      el.best.textContent = String(Math.max(best, current.score));
+    }
     if (event.key !== STORAGE.theme) return;
     if (event.newValue === 'light' || event.newValue === 'dark') root.setAttribute('data-theme', event.newValue);
     else root.removeAttribute('data-theme');
@@ -468,6 +487,10 @@ function init() {
   const restored = loadState();
   if (restored) {
     current = restored;
+    if (restored.score > best) {
+      best = restored.score;
+      storageSet(STORAGE.best, String(best));
+    }
     renderFresh();
   } else {
     current = createGame();
@@ -481,6 +504,7 @@ function init() {
   el.board.addEventListener('pointerdown', onPointerDown);
   el.board.addEventListener('pointerup', onPointerUp);
   el.board.addEventListener('pointercancel', onPointerCancel);
+  el.board.addEventListener('lostpointercapture', onPointerCancel);
 }
 
 init();

@@ -207,6 +207,7 @@ body {
 }
 
 .score__item {
+  min-width: 0;
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -222,7 +223,8 @@ body {
 
 .score__value {
   margin: 0;
-  font-size: 1.25rem;
+  overflow-wrap: normal;
+  font-size: clamp(1rem, 4.5vw, 1.25rem);
   font-weight: 700;
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
@@ -230,6 +232,7 @@ body {
 
 .controls {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -337,6 +340,7 @@ body {
 .tile[data-digits="3"] { font-size: clamp(0.9375rem, 9cqi, 2.25rem); }
 .tile[data-digits="4"] { font-size: clamp(0.8125rem, 7cqi, 1.75rem); }
 .tile[data-digits="5"] { font-size: clamp(0.75rem, 5.6cqi, 1.375rem); }
+.tile[data-digits="6"] { font-size: clamp(0.6875rem, 4.6cqi, 1.125rem); }
 
 .tile--lv-1 { --tile-bg: var(--tile-1); --tile-fg: var(--tile-1-text); }
 .tile--lv-2 { --tile-bg: var(--tile-2); --tile-fg: var(--tile-2-text); }
